@@ -293,7 +293,9 @@ export function eventTriggerSummary(type: string, config: Record<string, unknown
     events.length ? events.map((k) => eventKindLabel(type, k)).join(", ") : what;
   const where = (key: string, word: string) => {
     const xs = list(c[key]);
-    return xs.length ? ` ${word} ${xs.join(", ")}` : "";
+    // labelsMatch "all": every label, not one of them.
+    const sep = key === "labels" && c.labelsMatch === "all" ? " + " : ", ";
+    return xs.length ? ` ${word} ${xs.join(sep)}` : "";
   };
   switch (type) {
     case "github": {
@@ -331,12 +333,11 @@ export function eventTriggerSummary(type: string, config: Record<string, unknown
     }
     case "linear": {
       const teams = list(c.teams);
-      const labels = list(c.labels);
       return `${events.length ? events.join(", ") : "any event"}${
         c.user ? ` → ${String(c.user)}` : ""
-      }${teams.length ? ` in ${teams.join(", ")}` : ""}${
-        labels.length ? ` · ${labels.join(", ")}` : ""
-      }${c.othersOnly ? " · from others" : ""}`;
+      }${teams.length ? ` in ${teams.join(", ")}` : ""}${where("labels", "·")}${
+        c.othersOnly ? " · from others" : ""
+      }`;
     }
     case "jira": {
       const projects = list(c.projects);

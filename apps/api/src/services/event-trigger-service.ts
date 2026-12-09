@@ -42,6 +42,7 @@ import type {
   JiraEvent,
   JiraEventKind,
   JiraTriggerConfig,
+  LabelsMatch,
   LinearEvent,
   LinearEventKind,
   LinearTriggerConfig,
@@ -167,6 +168,38 @@ function anyMatch(wanted: string[] | undefined, have: string[]): boolean {
   const want = (wanted ?? []).map(lower).filter(Boolean);
   if (want.length === 0) return true;
   return have.some((h) => want.includes(lower(h)));
+}
+
+/**
+ * A trigger's `labels` filter against the labels a ticket / PR / issue
+ * carries: one of them (`labelsMatch` `any`, the default) or every one
+ * (`all`). Case-insensitive; no labels = yes.
+ */
+export function labelsMatch(
+  config: { labels?: string[]; labelsMatch?: LabelsMatch },
+  have: string[],
+): boolean {
+  if (config.labelsMatch !== "all") return anyMatch(config.labels, have);
+  const carried = new Set(have.map(lower));
+  return (config.labels ?? [])
+    .map(lower)
+    .filter(Boolean)
+    .every((l) => carried.has(l));
+}
+
+/**
+ * A `labeled` event under `labelsMatch: "all"`: the label just added is one
+ * of the trigger's, and with it the subject carries them all — so the event
+ * that completes the set fires, and unrelated labels added later don't. An
+ * event that doesn't say which label was added falls back to the set alone.
+ */
+function labeledCompletesSet(
+  config: { labels?: string[]; labelsMatch?: LabelsMatch },
+  added: string[],
+  have: string[],
+): boolean {
+  if (added.length > 0 && !anyMatch(config.labels, added)) return false;
+  return labelsMatch(config, have);
 }
 
 /** A branch ref (`refs/heads/main` → `main`); null for tags and anything else. */
@@ -844,7 +877,14 @@ export function matchGitHubTrigger(
     ) {
       continue;
     }
-    if (GITHUB_SUBJECT_KINDS.has(kind) && !anyMatch(config.labels, event.labels ?? [])) continue;
+    if (
+      kind === "labeled" &&
+      config.labelsMatch === "all" &&
+      !labeledCompletesSet(config, event.label ? [event.label] : [], event.labels ?? [])
+    ) {
+      continue;
+    }
+    if (GITHUB_SUBJECT_KINDS.has(kind) && !labelsMatch(config, event.labels ?? [])) continue;
     if (GITHUB_BRANCH_KINDS.has(kind) && !matchesAnyPattern(config.branches, event.headBranch)) {
       continue;
     }
@@ -1211,7 +1251,14 @@ export function matchGitLabTrigger(
       if (kind === "mentioned" && lower(event.author) === username && event.commentBody) continue;
     }
     if (kind === "labeled" && !anyMatch(config.labels, event.label ? [event.label] : [])) continue;
-    if (GITLAB_SUBJECT_KINDS.has(kind) && !anyMatch(config.labels, event.labels)) continue;
+    if (
+      kind === "labeled" &&
+      config.labelsMatch === "all" &&
+      !labeledCompletesSet(config, event.label ? [event.label] : [], event.labels)
+    ) {
+      continue;
+    }
+    if (GITLAB_SUBJECT_KINDS.has(kind) && !labelsMatch(config, event.labels)) continue;
     if (
       (kind === "push" || kind === "pipeline_succeeded" || kind === "pipeline_failed") &&
       !matchesAnyPattern(config.branches, event.sourceBranch)
@@ -1493,6 +1540,7 @@ export function normalizeLinearEvent(payload: unknown): LinearEvent | null {
   let issue: Obj;
   let commentBody: string | null = null;
   let commentUrl: string | null = null;
+  let addedLabels: string[] = [];
 
   const addUser = (u: Obj) => {
     for (const v of [u.id, u.name, u.displayName, u.email]) {
@@ -1535,7 +1583,15 @@ export function normalizeLinearEvent(payload: unknown): LinearEvent | null {
           (Array.isArray(updatedFrom.labelIds) ? updatedFrom.labelIds : []).map(String),
         );
         const after = (Array.isArray(data.labelIds) ? data.labelIds : []).map(String);
-        if (after.some((id) => !before.has(id))) kinds.add("labeled");
+        const addedIds = new Set(after.filter((id) => !before.has(id)));
+        if (addedIds.size > 0) {
+          kinds.add("labeled");
+          const labelObjs = Array.isArray(data.labels) ? data.labels.map(obj) : [];
+          addedLabels = labelObjs
+            .filter((l) => addedIds.has(str(l.id)))
+            .map((l) => str(l.name))
+            .filter(Boolean);
+        }
       }
       if ("description" in updatedFrom) addMentions(str(data.description));
     } else {
@@ -1584,6 +1640,7 @@ export function normalizeLinearEvent(payload: unknown): LinearEvent | null {
     description: str(issue.description),
     url: str(issue.url) || str(p.url),
     labels: linearLabels(issue),
+    addedLabels,
     teamKey: strOrNull(team.key),
     assignee: strOrNull(assignee.name) ?? strOrNull(assignee.id),
     priority: typeof issue.priority === "number" ? issue.priority : null,
@@ -1619,8 +1676,7 @@ export function matchLinearTrigger(
 ): LinearEventKind | null {
   const teams = (config.teams ?? []).map(lower).filter(Boolean);
   if (teams.length > 0 && !teams.includes(lower(event.teamKey))) return null;
-  const labels = (config.labels ?? []).map(lower).filter(Boolean);
-  if (labels.length > 0 && !event.labels.some((l) => labels.includes(lower(l)))) return null;
+  if (!labelsMatch(config, event.labels)) return null;
 
   const wanted = new Set<LinearEventKind>(
     config.events && config.events.length > 0 ? config.events : LINEAR_EVENT_KINDS,
@@ -1635,6 +1691,13 @@ export function matchLinearTrigger(
     if (LINEAR_PERSONAL_KINDS.has(kind)) {
       if (!user || !targets.has(user)) continue;
       if (kind === "mentioned" && lower(event.actor) === user) continue;
+    }
+    if (
+      kind === "labeled" &&
+      config.labelsMatch === "all" &&
+      !labeledCompletesSet(config, event.addedLabels ?? [], event.labels)
+    ) {
+      continue;
     }
     return kind;
   }
@@ -1772,6 +1835,7 @@ export function normalizeJiraEvent(payload: unknown): JiraEvent | null {
   };
 
   let previousStatus: string | null = null;
+  let addedLabels: string[] = [];
   let commentBody: string | null = null;
   let commentUrl: string | null = null;
   let actorObj = obj(p.user);
@@ -1810,7 +1874,8 @@ export function normalizeJiraEvent(payload: unknown): JiraEvent | null {
       } else if (field === "labels") {
         const before = new Set(str(item.fromString).split(/\s+/).filter(Boolean));
         const after = str(item.toString).split(/\s+/).filter(Boolean);
-        if (after.some((l) => !before.has(l))) kinds.add("labeled");
+        addedLabels = after.filter((l) => !before.has(l));
+        if (addedLabels.length > 0) kinds.add("labeled");
       } else if (field === "description") {
         addMentions(fields.description);
       }
@@ -1846,6 +1911,7 @@ export function normalizeJiraEvent(payload: unknown): JiraEvent | null {
     assignee: strOrNull(assignee.displayName) ?? strOrNull(assignee.accountId),
     priority: strOrNull(obj(fields.priority).name),
     labels: arr(fields.labels).map(str).filter(Boolean),
+    addedLabels,
     issueType: strOrNull(obj(fields.issuetype).name),
     commentBody,
     commentUrl,
@@ -1862,7 +1928,7 @@ export function matchJiraTrigger(
   event: JiraEvent,
 ): JiraEventKind | null {
   if (!anyMatch(config.projects, [event.project])) return null;
-  if (!anyMatch(config.labels, event.labels)) return null;
+  if (!labelsMatch(config, event.labels)) return null;
   if (!anyMatch(config.issueTypes, event.issueType ? [event.issueType] : [])) return null;
 
   const wanted = new Set<JiraEventKind>(
@@ -1889,6 +1955,13 @@ export function matchJiraTrigger(
       if (kind === "mentioned" && event.actorKeys.includes(user) && event.commentBody) continue;
     }
     if (kind === "transitioned" && !anyMatch(config.statuses, event.status ? [event.status] : [])) {
+      continue;
+    }
+    if (
+      kind === "labeled" &&
+      config.labelsMatch === "all" &&
+      !labeledCompletesSet(config, event.addedLabels ?? [], event.labels)
+    ) {
       continue;
     }
     return kind;

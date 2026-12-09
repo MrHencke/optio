@@ -253,6 +253,16 @@ export type GitHubPostedBy = "people" | "bots" | "anyone";
 
 export const GITHUB_POSTED_BY: readonly GitHubPostedBy[] = ["people", "bots", "anyone"];
 
+/**
+ * How a trigger's `labels` filter matches: `any` (the default) passes a
+ * ticket / PR / issue that carries one of the labels, `all` only one that
+ * carries every one. Case-insensitive either way. Under `all`, a `labeled`
+ * event fires when the label added is one of them and completes the set.
+ */
+export type LabelsMatch = "any" | "all";
+
+export const LABELS_MATCH: readonly LabelsMatch[] = ["any", "all"];
+
 export interface GitHubTriggerConfig {
   /** Which kinds fire this trigger (empty / missing = any). */
   events?: GitHubEventKind[];
@@ -277,10 +287,13 @@ export interface GitHubTriggerConfig {
   /** `workflow_*`: only these workflow names (or a check suite's app name), case-insensitive. */
   workflows?: string[];
   /**
-   * Any-match labels: `labeled` / `unlabeled` fire only for one of these,
-   * and a PR / issue / discussion kind only when it carries one (empty = any).
+   * Labels: `labeled` / `unlabeled` fire only for one of these, and a PR /
+   * issue / discussion kind only when it carries one — or, with
+   * `labelsMatch: "all"`, all of them (empty = any).
    */
   labels?: string[];
+  /** `any` (default) or `all` of `labels`; see `LabelsMatch`. */
+  labelsMatch?: LabelsMatch;
   /**
    * Whose comments, reviews, edits and PR pushes fire the actor kinds
    * (`GITHUB_ACTOR_EVENT_KINDS`); default `people`. Other kinds — a push to
@@ -435,8 +448,13 @@ export interface GitLabTriggerConfig {
   projects?: string[];
   /** `push` / `pipeline_*`: only these branches (empty = any); exact names or globs. */
   branches?: string[];
-  /** Any-match labels: `labeled` fires only for one of these, an MR / issue kind only when it carries one. */
+  /**
+   * Labels: `labeled` fires only for one of these, an MR / issue kind only
+   * when it carries one — or, with `labelsMatch: "all"`, all of them.
+   */
   labels?: string[];
+  /** `any` (default) or `all` of `labels`; see `LabelsMatch`. */
+  labelsMatch?: LabelsMatch;
 }
 
 /** One normalized GitLab happening (from the webhook payload). */
@@ -560,8 +578,10 @@ export interface LinearTriggerConfig {
   events?: LinearEventKind[];
   /** A Linear user id, or display name / `@handle` — `assigned` / `mentioned` match against it. */
   user?: string;
-  /** Any-match label filter (empty = any). */
+  /** Label filter (empty = any): one of these, or all with `labelsMatch: "all"`. */
   labels?: string[];
+  /** `any` (default) or `all` of `labels`; see `LabelsMatch`. */
+  labelsMatch?: LabelsMatch;
   /** Restrict to these team keys (empty = any). */
   teams?: string[];
   /**
@@ -588,6 +608,8 @@ export interface LinearEvent {
   description: string;
   url: string;
   labels: string[];
+  /** `labeled`: the labels this update added, by name (when the payload names them). */
+  addedLabels?: string[];
   teamKey: string | null;
   assignee: string | null;
   priority: number | null;
@@ -739,8 +761,10 @@ export interface JiraTriggerConfig {
   user?: string;
   /** Restrict to these project keys (empty = any). */
   projects?: string[];
-  /** Any-match label filter (empty = any). */
+  /** Label filter (empty = any): one of these, or all with `labelsMatch: "all"`. */
   labels?: string[];
+  /** `any` (default) or `all` of `labels`; see `LabelsMatch`. */
+  labelsMatch?: LabelsMatch;
   /** Restrict to these issue types by name (empty = any). */
   issueTypes?: string[];
   /** `transitioned`: only into these statuses (empty = any). */
@@ -772,6 +796,8 @@ export interface JiraEvent {
   assignee: string | null;
   priority: string | null;
   labels: string[];
+  /** `labeled`: the labels this update added. */
+  addedLabels?: string[];
   issueType: string | null;
   commentBody: string | null;
   commentUrl: string | null;

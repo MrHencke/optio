@@ -2225,6 +2225,25 @@ function EventConfig({
               listField("branches", "Only these branches", "main, release/*")}
             {type === "github" && listField("workflows", "Only these workflows", "CI, Deploy")}
             {listField("labels", "Only with a label", "bug, triage")}
+            {Array.isArray(config.labels) && config.labels.length > 1 && (
+              <div>
+                <label className="block text-xs text-text-muted mb-1">Labels to match</label>
+                <select
+                  value={config.labelsMatch === "all" ? "all" : "any"}
+                  onChange={(e) => {
+                    const next: Record<string, unknown> = { ...config };
+                    if (e.target.value === "all") next.labelsMatch = "all";
+                    else delete next.labelsMatch;
+                    onChange(next);
+                  }}
+                  className={INPUT_INNER}
+                  data-testid={`${type}-labelsMatch`}
+                >
+                  <option value="any">Any of them</option>
+                  <option value="all">All of them</option>
+                </select>
+              </div>
+            )}
             {type === "jira" && listField("issueTypes", "Only these issue types", "Bug, Task")}
             {type === "jira" && listField("statuses", "Into these statuses", "In Progress, Done")}
             {ghComment && (

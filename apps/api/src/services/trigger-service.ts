@@ -23,6 +23,7 @@ import {
   GITLAB_PERSONAL_EVENT_KINDS,
   JIRA_EVENT_KINDS,
   JIRA_PERSONAL_EVENT_KINDS,
+  LABELS_MATCH,
   LINEAR_EVENT_KINDS,
   LINEAR_PERSONAL_EVENT_KINDS,
   PAGERDUTY_EVENT_KINDS,
@@ -78,6 +79,9 @@ function isStringArray(v: unknown): v is string[] {
  * are named, which means every kind), and string-array filters. Returns the
  * problem, or null.
  */
+/** Trigger types with a `labels` filter, and so a `labelsMatch`. */
+const LABEL_FILTER_TYPES: ReadonlySet<string> = new Set(["github", "gitlab", "linear", "jira"]);
+
 function validateEventConfig(
   type: string,
   config: Record<string, unknown> | undefined,
@@ -192,6 +196,13 @@ export function validateTriggerConfig(
       const parsed = parseBodyPattern(config.bodyMatches);
       if ("error" in parsed) return `github.bodyMatches is not a valid regex: ${parsed.error}`;
     }
+  }
+  if (
+    LABEL_FILTER_TYPES.has(type) &&
+    config?.labelsMatch !== undefined &&
+    !(LABELS_MATCH as readonly unknown[]).includes(config.labelsMatch)
+  ) {
+    return `${type}.labelsMatch must be one of ${LABELS_MATCH.join(", ")}`;
   }
   if (type === "gitlab") {
     const problem = validateEventConfig(type, config, {

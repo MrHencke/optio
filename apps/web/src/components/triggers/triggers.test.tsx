@@ -31,6 +31,26 @@ describe("event trigger summaries", () => {
     expect(eventTriggerSummary("linear", { events: [], othersOnly: true })).toBe(
       "any event · from others",
     );
+    // labelsMatch "all" reads as every label, the default as one of them.
+    expect(
+      eventTriggerSummary("linear", {
+        events: ["assigned"],
+        user: "me",
+        teams: ["ENG"],
+        labels: ["product1", "optio"],
+        labelsMatch: "all",
+      }),
+    ).toBe("assigned → me in ENG · product1 + optio");
+    expect(
+      eventTriggerSummary("linear", { events: ["assigned"], labels: ["product1", "optio"] }),
+    ).toBe("assigned · product1, optio");
+    expect(
+      eventTriggerSummary("github", {
+        events: ["issue_opened"],
+        labels: ["bug", "optio"],
+        labelsMatch: "all",
+      }),
+    ).toBe("issue_opened · bug + optio");
     expect(
       eventTriggerSummary("pagerduty", {
         events: ["incident.triggered", "incident.priority_updated"],
