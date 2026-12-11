@@ -1,5 +1,6 @@
 import { commitTrailerHookSetup } from "./commit-trailers.js";
 import { agentNodePlacement } from "./agent-node-placement.js";
+import { withAgentVolumes } from "./agent-volumes.js";
 import { dindPodFields } from "./dind-pod.js";
 import { withAgentOfflineEnv } from "./agent-offline-env.js";
 import { randomUUID } from "node:crypto";
@@ -9,7 +10,7 @@ import { agentPods, tasks, interactiveSessions, prReviewRuns, workspaces } from 
 import * as podPool from "./agent-pod-pool.js";
 import { podIsolationKey, isolatedPodResource, type PodIsolation } from "./pod-isolation.js";
 import { getRuntime } from "./container-service.js";
-import type { ContainerHandle, ContainerSpec, RepoImageConfig } from "@optio/shared";
+import type { ContainerHandle, ContainerSpec, RepoImageConfig, WorkVolume } from "@optio/shared";
 import type { RunStartResult } from "@optio/container-runtime";
 import {
   DEFAULT_AGENT_IMAGE,
@@ -113,6 +114,12 @@ function getServiceAccountName(): string | undefined {
 export type RepoPod = podPool.AgentPod;
 
 /**
+ * What a new repo pod is for: its execution boundary, and the agent volumes
+ * the work picked (agent-volumes.ts; the catalog's defaults are always added).
+ */
+type RepoPodScope = PodIsolation & { volumes?: readonly WorkVolume[] | null };
+
+/**
  * A repo pod in the shape the cluster API has always served it (the web's
  * cluster pages and the apps' Insights decode these field names).
  */
@@ -175,6 +182,12 @@ export async function getOrCreateRepoPod(
     ownerUserId?: string | null;
     isolationPurpose?: string;
     credentialProfile?: unknown;
+    /**
+     * Agent volumes the work picked (`settings.volumes`). They must be in the
+     * isolation key too (`workCredentialProfile`), or a pod that mounts other
+     * volumes could be picked.
+     */
+    volumes?: readonly WorkVolume[] | null;
     /**
      * Hold a slot on the pod from the pick on (agent-pod-pool's `reserveSlot`):
      * the caller starts its run with `slotReserved` and gives the slot back.
@@ -268,7 +281,7 @@ async function createRepoPod(
   dockerInDocker?: boolean,
   secretProxy?: boolean,
   workspaceId?: string | null,
-  isolation: PodIsolation = {},
+  isolation: RepoPodScope = {},
 ): Promise<RepoPod> {
   // Admission check: Docker-in-Docker requires explicit workspace admin opt-in
   if (dockerInDocker) {
@@ -509,7 +522,7 @@ spec:
     // Install restrictions before the pod starts. A failed policy write must
     // fail provisioning, never silently launch an unrestricted agent.
     if (networkPolicy === "restricted") await applyRestrictedNetworkPolicy(podName);
-    const handle = await rt.create(spec);
+    const handle = await rt.create(withAgentVolumes(spec, isolation.volumes));
 
     const ready = await podPool.markPodReady(record.id, {
       podName: handle.name,
@@ -573,7 +586,7 @@ async function createRepoPodViaStatefulSet(
   dockerInDocker?: boolean,
   secretProxy?: boolean,
   workspaceId?: string | null,
-  isolation: PodIsolation = {},
+  isolation: RepoPodScope = {},
   /** The pod's row, when its StatefulSet is being made again (pickPod's `restore`). */
   existing?: RepoPod,
 ): Promise<RepoPod> {
@@ -773,7 +786,7 @@ async function createRepoPodViaStatefulSet(
     if (networkPolicy === "restricted") await applyRestrictedNetworkPolicy(podName);
     const sts = await manager.ensureStatefulSet({
       name: stsName,
-      spec,
+      spec: withAgentVolumes(spec, isolation.volumes),
       homePvcSize,
       homePvcStorageClass,
     });

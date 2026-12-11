@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ManifestSchema, manifestJsonSchema } from "./config.js";
 
 const work = {
@@ -92,6 +92,43 @@ describe("ManifestSchema", () => {
       spec: { url: "https://github.com/a/b", slackWebhookUrl: "https://hooks.slack.com/x" },
     });
     expect(result.success).toBe(false);
+  });
+
+  describe("Work environment.volumes", () => {
+    afterEach(() => vi.unstubAllEnvs());
+    const withVolumes = (volumes: unknown) => ({
+      ...work,
+      spec: { ...work.spec, environment: { volumes } },
+    });
+    const message = (doc: unknown) => {
+      const result = ManifestSchema.safeParse(doc);
+      return result.success ? null : result.error.issues.map((i) => i.message).join("; ");
+    };
+
+    it("takes volumes from the deployment's catalog, by name", () => {
+      vi.stubEnv("OPTIO_RUNTIME", "kubernetes");
+      vi.stubEnv(
+        "OPTIO_AGENT_VOLUMES",
+        JSON.stringify([
+          { name: "tools", volume: { secret: { secretName: "t" } }, mountPath: "/etc/tools" },
+        ]),
+      );
+      expect(message(withVolumes([{ name: "tools", mountPath: "/srv", readOnly: true }]))).toBe(
+        null,
+      );
+      expect(message(withVolumes([{ name: "nope" }]))).toBe(
+        'Agent volume "nope" isn\'t available in this deployment',
+      );
+      expect(message(withVolumes([{ name: "tools", mountPath: "/home/agent" }]))).toMatch(
+        /overlaps \/home\/agent/,
+      );
+    });
+
+    it("refuses a volume of the work's own", () => {
+      vi.stubEnv("OPTIO_RUNTIME", "kubernetes");
+      const own = [{ name: "x", secret: { secretName: "optio-secrets" }, mountPath: "/s" }];
+      expect(ManifestSchema.safeParse(withVolumes(own)).success).toBe(false);
+    });
   });
 });
 

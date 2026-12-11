@@ -353,6 +353,7 @@ export function startWorkflowWorker() {
           workspaceId,
           ownerUserId: workflowUserId,
           credentialProfile: workCredentialProfile(workflow),
+          volumes: workflow.settings?.volumes,
           cpuRequest: envSpec?.cpuRequest ?? null,
           cpuLimit: envSpec?.cpuLimit ?? null,
           memoryRequest: envSpec?.memoryRequest ?? null,

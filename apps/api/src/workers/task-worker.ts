@@ -731,6 +731,7 @@ export function startTaskWorker() {
             workspaceId: taskWorkspaceId,
             ownerUserId: runOwnerUserId,
             credentialProfile: workCredentialProfile(task),
+            volumes: task.settings?.volumes,
             isolationPurpose: reviewOverride || task.taskType === "review" ? "review" : "work",
             reserveSlot: true,
           },

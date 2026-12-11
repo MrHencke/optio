@@ -437,3 +437,58 @@ describe("applyManifests", () => {
     expect(again.summary).toMatchObject({ errors: 0, created: 0, updated: 0, pruned: 0 });
   });
 });
+
+describe("a Work's agent volumes (environment.volumes)", () => {
+  it("applies them, exports them, refuses a name the catalog lacks, and re-applies unchanged", async () => {
+    const saved = {
+      runtime: process.env.OPTIO_RUNTIME,
+      volumes: process.env.OPTIO_AGENT_VOLUMES,
+    };
+    process.env.OPTIO_RUNTIME = "kubernetes";
+    process.env.OPTIO_AGENT_VOLUMES = JSON.stringify([
+      { name: "tools", volume: { secret: { secretName: "tool-config" } }, mountPath: "/etc/tools" },
+    ]);
+    const job = m("Work", "volume-job", {
+      who: { runtime: "shell" },
+      what: { prompt: "ls /etc/tools" },
+      environment: { volumes: [{ name: "tools", readOnly: true }] },
+    });
+    try {
+      const first = await apply([
+        ...baseline(),
+        job,
+        m("Work", "bad-volume", {
+          who: { runtime: "shell" },
+          what: { prompt: "x" },
+          environment: { volumes: [{ name: "api-secrets" }] },
+        }),
+      ]);
+      expect(byKey(first).get("Work/volume-job")).toMatchObject({ action: "create" });
+      expect(byKey(first).get("Work/bad-volume")).toMatchObject({
+        action: "error",
+        message: expect.stringMatching(/Agent volume "api-secrets" isn't available/),
+      });
+      const [row] = await db
+        .select()
+        .from(workDefinitions)
+        .where(and(eq(workDefinitions.workspaceId, ws), eq(workDefinitions.name, "volume-job")));
+      expect(row.settings).toEqual({ volumes: [{ name: "tools", readOnly: true }] });
+
+      const exported = (await exportManifests(ws)).find((e) => e.name === "volume-job")!
+        .document as { spec: Record<string, unknown> };
+      expect(exported.spec.environment).toEqual({ volumes: [{ name: "tools", readOnly: true }] });
+
+      const again = await apply([...baseline(), job]);
+      expect(again.summary).toMatchObject({ errors: 0, created: 0, updated: 0 });
+    } finally {
+      await apply(baseline());
+      for (const [key, value] of [
+        ["OPTIO_RUNTIME", saved.runtime],
+        ["OPTIO_AGENT_VOLUMES", saved.volumes],
+      ] as const) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+});

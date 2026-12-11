@@ -220,6 +220,38 @@ For mutually untrusted tenants, use separate clusters/accounts or an independent
 validated sandbox runtime. See [Kubernetes multi-tenancy](https://kubernetes.io/docs/concepts/security/multi-tenancy/)
 and [AWS tenant isolation guidance](https://docs.aws.amazon.com/eks/latest/best-practices/tenant-isolation.html).
 
+### Agent volumes
+
+Agent pods mount the volumes the deployment declares in `agent.volumes` (the API
+reads them from `OPTIO_AGENT_VOLUMES`). Claude Code reads managed policy from
+`/etc/claude-code` (`managed-settings.json`, `CLAUDE.md`), so a ConfigMap
+mounted there applies it to every agent:
+
+```yaml
+agent:
+  volumes:
+    - name: claude-policy
+      volume:
+        configMap:
+          name: claude-code-managed # a ConfigMap you create in the release's namespace
+      mountPath: /etc/claude-code
+      default: true # in every agent pod; read-only unless readOnly: false
+```
+
+Each entry has one Kubernetes volume source under `volume` (`configMap`,
+`secret`, `persistentVolumeClaim`, `csi`, `emptyDir`, …; `hostPath` is
+refused) and an optional `subPath`. An entry without `default: true` is mounted
+only in the pods of work that picks it by name (`settings.volumes` through the
+API, `environment.volumes` in a Work manifest). Work may move a volume or make
+it read-only, but never brings one of its own: anyone who writes work could
+otherwise mount any Secret, ConfigMap or claim in the namespace. The API won't
+start with a malformed catalog, a duplicate name or mount path, or a name or
+path Optio uses itself (`home`, `workspace`, `optio-*`, `envoy-*`, `vol-N`, `tmpfs-N`,
+`/home/agent`, `/workspace`, `/opt/optio`, `/var/lib/docker`). Pods are keyed
+by the volumes they mount, so work with other volumes gets its own pods and a
+changed entry gives the work that mounts it new pods; a running pod keeps what
+it started with. Only the Kubernetes runtime mounts them.
+
 ## Upgrade and recovery behavior
 
 Pin matching API, web and agent image versions. Back up PostgreSQL, encryption

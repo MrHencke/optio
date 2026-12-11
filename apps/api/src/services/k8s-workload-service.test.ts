@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ContainerSpec } from "@optio/shared";
 import {
   K8sWorkloadManager,
   WORKLOAD_ALLOWED_CAPABILITIES,
   validateWorkloadCapabilities,
 } from "./k8s-workload-service.js";
+import { withAgentVolumes } from "./agent-volumes.js";
 
 function baseSpec(overrides: Partial<ContainerSpec> = {}): ContainerSpec {
   return {
@@ -171,5 +172,53 @@ describe("statefulSetGone (issue #835)", () => {
       });
       await expect(manager.statefulSetGone("optio-repo-abc")).rejects.toBe(failure);
     }
+  });
+});
+
+describe("agent volumes (OPTIO_AGENT_VOLUMES)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  const catalog = [
+    {
+      name: "claude-policy",
+      volume: { configMap: { name: "claude-code-managed" } },
+      mountPath: "/etc/claude-code",
+      default: true,
+    },
+    { name: "tools", volume: { secret: { secretName: "tool-config" } }, mountPath: "/etc/tools" },
+  ];
+  const mounts = (c: { volumeMounts?: { name: string; mountPath: string }[] }) =>
+    (c.volumeMounts ?? []).map((m) => `${m.name}:${m.mountPath}`);
+
+  it("mounts them in a StatefulSet's agent container beside home and workspace", () => {
+    vi.stubEnv("OPTIO_AGENT_VOLUMES", JSON.stringify(catalog));
+    const template = buildTemplate(withAgentVolumes(baseSpec(), [{ name: "tools" }]), "Always");
+    const [container] = template.spec.containers;
+
+    expect(mounts(container)).toEqual([
+      "claude-policy:/etc/claude-code",
+      "tools:/etc/tools",
+      "home:/home/agent",
+      "workspace:/workspace",
+    ]);
+    expect(container.volumeMounts.find((m: { name: string }) => m.name === "tools")).toMatchObject({
+      readOnly: true,
+    });
+    expect(template.spec.volumes).toEqual([
+      { name: "claude-policy", configMap: { name: "claude-code-managed" } },
+      { name: "tools", secret: { secretName: "tool-config" } },
+    ]);
+    // The home-perm-fix initContainer only chowns Optio's own claims.
+    const [permFix] = template.spec.initContainers;
+    expect(mounts(permFix)).toEqual(["home:/home/agent", "workspace:/workspace"]);
+  });
+
+  it("mounts the defaults in a Job's pod", () => {
+    vi.stubEnv("OPTIO_AGENT_VOLUMES", JSON.stringify(catalog));
+    const template = buildTemplate(withAgentVolumes(baseSpec()), "Never");
+    expect(mounts(template.spec.containers[0])).toEqual(["claude-policy:/etc/claude-code"]);
+    expect(template.spec.volumes).toEqual([
+      { name: "claude-policy", configMap: { name: "claude-code-managed" } },
+    ]);
   });
 });

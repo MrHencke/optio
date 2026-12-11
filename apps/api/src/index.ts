@@ -113,6 +113,11 @@ async function main() {
   const { validateEncryptionKey } = await import("./services/secret-service.js");
   validateEncryptionKey();
 
+  // The agent volume catalog (chart agent.volumes): refuse to start with one
+  // agent pods couldn't mount, rather than fail every pod later.
+  const { checkAgentVolumes } = await import("./services/agent-volumes.js");
+  checkAgentVolumes();
+
   // Redis: say how this process connects and what each node reports about
   // eviction. Queue keys carry no TTL, so under noeviction — and ElastiCache
   // Serverless's fixed volatile-lru, which evicts only keys WITH a TTL — a

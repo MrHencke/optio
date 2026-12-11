@@ -6,7 +6,7 @@
  * reads and writes them, and the apply result below is what both report.
  * Like `work/`, this lives outside `types/`: it is not a mobile model.
  */
-import type { WorkReviewTrigger } from "../work/settings.js";
+import type { WorkReviewTrigger, WorkVolume } from "../work/settings.js";
 
 export const MANIFEST_API_VERSION = "optio/v1";
 
@@ -119,6 +119,8 @@ export interface WorkManifestSpec {
     review?: { enabled: boolean; trigger?: WorkReviewTrigger } | null;
     cautiousMode?: boolean | null;
     maxAutoResumes?: number | null;
+    /** Agent volumes from the deployment's catalog (chart `agent.volumes`), by name. */
+    volumes?: WorkVolume[];
   };
   /** A persistent agent's identity and pod. */
   agent?: {

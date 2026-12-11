@@ -1,4 +1,5 @@
 import { agentNodePlacement } from "./agent-node-placement.js";
+import { withAgentVolumes } from "./agent-volumes.js";
 import { withAgentOfflineEnv } from "./agent-offline-env.js";
 import { podIsolationKey, workCredentialProfile } from "./pod-isolation.js";
 // Pod lifecycle for Persistent Agents.
@@ -184,7 +185,7 @@ async function createPod(
       },
     };
 
-    const handle = await rt.create(spec);
+    const handle = await rt.create(withAgentVolumes(spec, agent.settings?.volumes));
     const ready = await podPool.markPodReady(record.id, { podName: handle.name, podId: handle.id });
     await db
       .update(persistentAgents)

@@ -64,7 +64,8 @@ api:
   env:
     LOG_LEVEL: info
   # Extra volumes and mounts for the API container, verbatim (a PVC or a sync
-  # sidecar's volume for configAsCode, a CA bundle, …).
+  # sidecar's volume for configAsCode, a CA bundle, …). Agent pods take
+  # theirs from agent.volumes.
   extraVolumes: []
   extraVolumeMounts: []
   # The API Deployment always rolls out with Recreate: migrations run at
@@ -226,6 +227,25 @@ agent:
   #    operator: Equal
   #    value: "true"
   #    effect: NoSchedule
+  # Volumes agent pods can mount (OPTIO_AGENT_VOLUMES): Claude Code's managed
+  # policy from a ConfigMap, a CA bundle or tool config from a Secret, a shared
+  # read-only cache. Each entry has a name (a DNS-1123 label), one Kubernetes
+  # volume source under `volume` (configMap, secret, persistentVolumeClaim, csi,
+  # emptyDir, …; never hostPath), a mountPath and an optional subPath. It is
+  # mounted read-only unless readOnly: false. default: true mounts it in every
+  # agent pod (repo, Job, session, persistent agent and PR review pods); any
+  # other entry only in the pods of work that picks it by name (a Work
+  # manifest's environment.volumes). Work may move a volume or make it
+  # read-only, never add one: a pod volume can read anything in the namespace.
+  # Optio's own volume names and paths (home, workspace, /home/agent,
+  # /workspace, /opt/optio, …) are refused, and the API won't start with them.
+  volumes: []
+  #  - name: claude-policy
+  #    volume:
+  #      configMap:
+  #        name: claude-code-managed
+  #    mountPath: /etc/claude-code
+  #    default: true
   # StatefulSet/Job configuration for agent pods.
   # When enabled, repo pods are managed by StatefulSets and workflow pods by
   # Jobs. This enables Karpenter (and other node autoscalers) to provision

@@ -8,7 +8,8 @@
  * The overlay is the same for every kind of pod work, and each part is read
  * by the one place that owns it: the agent environment (connections, MCP
  * servers, skills, setup commands) by `agent-environment-service`, the PR
- * follow-through by the reconciler's snapshot. Work on a machine runs with
+ * follow-through by the reconciler's snapshot, the volumes by the pod pools
+ * (`agent-volumes.ts` in the API). Work on a machine runs with
  * the machine's own CLI configuration and takes none of it.
  */
 import type { ConnectionPart, ConnectionStatus } from "../types/connection.js";
@@ -22,6 +23,19 @@ export interface IdOverrides {
 
 /** When a review agent looks at the PR: as it opens, or once CI passes. */
 export type WorkReviewTrigger = "on_pr" | "on_ci_pass";
+
+/**
+ * A volume from the deployment's agent volume catalog (chart `agent.volumes`)
+ * that the work's pods mount, by its name. Work never brings a volume of its
+ * own: the operator says what exists, the work picks from it.
+ */
+export interface WorkVolume {
+  name: string;
+  /** Where the agent sees it; unset = the catalog's mountPath. */
+  mountPath?: string;
+  /** Mount it read-only even when the catalog doesn't (true only: work can't make a volume writable). */
+  readOnly?: boolean;
+}
 
 export interface WorkSettings {
   /** Built-in Optio controller MCP. Unset/off gives no controller access. */
@@ -43,6 +57,8 @@ export interface WorkSettings {
   cautiousMode?: boolean | null;
   /** Repo work: resume the agent at most this many times (never more than the repo allows). */
   maxAutoResumes?: number | null;
+  /** Agent volumes (the deployment's catalog, by name) mounted beside the catalog's defaults. */
+  volumes?: WorkVolume[];
 }
 
 /** The parts of `WorkSettings` that only mean something for work that opens a PR. */
@@ -99,6 +115,27 @@ function cleanIds(o: IdOverrides | undefined): IdOverrides | undefined {
 }
 
 /**
+ * Picked volumes as stored: names trimmed, one entry per name (the last
+ * wins), a blank mountPath dropped, `readOnly` kept only when true, and
+ * sorted by name so the same picks always store (and isolate pods) alike.
+ */
+function cleanVolumes(list: WorkVolume[] | undefined): WorkVolume[] | undefined {
+  const byName = new Map<string, WorkVolume>();
+  for (const v of list ?? []) {
+    const name = v?.name?.trim();
+    if (!name) continue;
+    const mountPath = v.mountPath?.trim();
+    byName.set(name, {
+      name,
+      ...(mountPath ? { mountPath } : {}),
+      ...(v.readOnly === true ? { readOnly: true } : {}),
+    });
+  }
+  if (byName.size === 0) return undefined;
+  return [...byName.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
+/**
  * Settings as stored: empty parts dropped, ids deduplicated (an id both added
  * and removed is added), and null when nothing is left — so work that changes
  * nothing stores nothing and keeps following the repo.
@@ -126,6 +163,8 @@ export function cleanWorkSettings(s: WorkSettings | null | undefined): WorkSetti
   if (typeof s.maxAutoResumes === "number" && Number.isFinite(s.maxAutoResumes)) {
     out.maxAutoResumes = Math.max(0, Math.floor(s.maxAutoResumes));
   }
+  const volumes = cleanVolumes(s.volumes);
+  if (volumes) out.volumes = volumes;
   return Object.keys(out).length > 0 ? out : null;
 }
 

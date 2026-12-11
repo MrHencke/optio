@@ -39,6 +39,7 @@ import { insertLog } from "../services/run-log-service.js";
 import { addUsage } from "../services/run-usage.js";
 import { getEventParser } from "../services/event-parsers.js";
 import * as repoPool from "../services/repo-pool-service.js";
+import { agentVolumesProfile } from "../services/agent-volumes.js";
 import * as podPool from "../services/agent-pod-pool.js";
 import { getRuntime } from "../services/container-service.js";
 import {
@@ -482,6 +483,8 @@ export function startPrReviewWorker() {
             secretProxy: repoConfig.secretProxy ?? false,
             workspaceId,
             isolationPurpose: "review",
+            // Reviews mount only the catalog's default volumes; a change to one makes new pods.
+            credentialProfile: agentVolumesProfile() ?? undefined,
             reserveSlot: true,
           },
         );

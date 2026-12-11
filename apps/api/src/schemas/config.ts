@@ -21,6 +21,7 @@ import {
   type WorkManifest,
 } from "@optio/shared";
 import { refineFeature } from "../services/feature-guard.js";
+import { refineAgentVolumes } from "../services/agent-volumes.js";
 
 const name = z
   .string()
@@ -57,6 +58,25 @@ const NameOverridesSchema = z
   .describe("Names added to the default set, and names taken out of it");
 
 // ── Work ────────────────────────────────────────────────────────────────────
+
+const WorkVolumesSchema = z
+  .array(
+    z
+      .object({
+        name: z.string().min(1).max(63).describe("An entry of the chart's agent.volumes"),
+        mountPath: z.string().min(1).max(1024).optional().describe("Default: the entry's"),
+        readOnly: z
+          .boolean()
+          .optional()
+          .describe("true mounts it read-only; work can't make a volume writable"),
+      })
+      .strict(),
+  )
+  .max(50)
+  .superRefine(refineAgentVolumes)
+  .describe(
+    "Agent volumes the work's pods mount, by name, from the deployment's catalog (chart agent.volumes)",
+  );
 
 const WhenSchema = z
   .union([
@@ -139,6 +159,7 @@ const WorkSpecSchema = z
           .optional(),
         cautiousMode: z.boolean().nullable().optional(),
         maxAutoResumes: z.number().int().min(0).max(100).nullable().optional(),
+        volumes: WorkVolumesSchema.optional(),
       })
       .strict()
       .optional(),

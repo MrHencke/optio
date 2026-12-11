@@ -160,6 +160,20 @@ const WorkSettingsSchema = z
       .nullable()
       .optional()
       .describe("Repo work: resume the agent at most this many times (at most the repo's cap)"),
+    volumes: z
+      .array(
+        z.object({
+          name: z.string().min(1).max(63),
+          mountPath: z.string().min(1).max(1024).optional(),
+          readOnly: z.boolean().optional(),
+        }),
+      )
+      .max(50)
+      .optional()
+      .describe(
+        "Pod work: agent volumes its pods mount, by name, from the deployment's catalog (chart " +
+          "agent.volumes); mountPath moves one, readOnly: true makes it read-only",
+      ),
   })
   .describe("Changes to the repo's / workspace's agent environment; unset = the default");
 

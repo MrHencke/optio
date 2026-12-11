@@ -103,6 +103,9 @@ export async function createSession(input: {
     workspaceId: input.workspaceId,
     ownerUserId: input.userId,
     isolationPurpose: `session:${sessionId}`,
+    // The pod is this session's alone and made once, so its agent volumes
+    // need no place in the key (which session sharing recomputes).
+    volumes: input.settings?.volumes,
     maxAgentsPerPod: repoConfig?.maxAgentsPerPod ?? 2,
     maxPodInstances: repoConfig?.maxPodInstances ?? 1,
     networkPolicy: repoConfig?.networkPolicy ?? "unrestricted",

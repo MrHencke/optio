@@ -1,4 +1,5 @@
 import { agentNodePlacement } from "./agent-node-placement.js";
+import { withAgentVolumes } from "./agent-volumes.js";
 import { withAgentOfflineEnv } from "./agent-offline-env.js";
 import { podIsolationKey, isolatedPodResource } from "./pod-isolation.js";
 /**
@@ -11,7 +12,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { workflowRuns, interactiveSessions, sessionChatTurns } from "../db/schema.js";
 import { getRuntime } from "./container-service.js";
-import type { ContainerSpec } from "@optio/shared";
+import type { ContainerSpec, WorkVolume } from "@optio/shared";
 import { generateWorkflowPodName, parseIntEnv, type RepoImageConfig } from "@optio/shared";
 import { logger } from "../logger.js";
 import { resolveImage } from "./repo-pool-service.js";
@@ -34,6 +35,12 @@ export interface GetOrCreateOpts {
   workspaceId?: string | null;
   ownerUserId?: string | null;
   credentialProfile?: unknown;
+  /**
+   * Agent volumes the work picked (`settings.volumes`); the catalog's defaults
+   * are always added. They must be in `credentialProfile` too, so a pod that
+   * mounts other volumes isn't picked.
+   */
+  volumes?: readonly WorkVolume[] | null;
   cpuRequest?: string | null;
   cpuLimit?: string | null;
   memoryRequest?: string | null;
@@ -79,7 +86,7 @@ function podSpec(
   instanceIndex: number,
   opts: GetOrCreateOpts,
 ): ContainerSpec {
-  return {
+  const spec: ContainerSpec = {
     name,
     image: resolveImage(opts.imageConfig),
     command: ["bash", "-c", buildInitScript()],
@@ -102,6 +109,7 @@ function podSpec(
       "managed-by": "optio",
     },
   };
+  return withAgentVolumes(spec, opts.volumes);
 }
 
 async function createWorkflowPod(

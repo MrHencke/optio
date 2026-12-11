@@ -9,6 +9,7 @@ import { interactiveSessions, repos } from "../db/schema.js";
 import { createSession, getSession, listSessionChatEvents } from "./interactive-session-service.js";
 import { getSettings } from "./optio-settings-service.js";
 import { getOrCreateWorkflowPod } from "./workflow-pool-service.js";
+import { agentVolumesProfile } from "./agent-volumes.js";
 import { acquireSlot, releaseSlot, podHandle } from "./agent-pod-pool.js";
 import { getRuntime } from "./container-service.js";
 import { pooledAgentEnv } from "./pooled-agent-env.js";
@@ -236,6 +237,10 @@ export async function runHarnessSession(
       (runtime === "claude-code" ? buildInitialClaudeStreamMessage(fullPrompt) : "") +
       STDIN_EOF_SENTINEL +
       "\n";
+    // The session's agent volumes are in its pod's key only when it mounts
+    // any, so a session without them keeps the pod it has.
+    const volumes = session.settings?.volumes;
+    const volumeProfile = agentVolumesProfile(volumes);
     // Every user-controlled harness runs outside the API process. Native shell
     // and filesystem tools can bypass a prompt/MCP allowlist and otherwise read
     // the API's service-account token, environment and other users' run files.
@@ -243,7 +248,12 @@ export async function runHarnessSession(
     const pod = await getOrCreateWorkflowPod(sessionId, {
       workspaceId: session.workspaceId,
       ownerUserId: session.userId,
-      credentialProfile: { runtime, options: session.agentOptions },
+      credentialProfile: {
+        runtime,
+        options: session.agentOptions,
+        ...(volumeProfile ? { volumes: volumeProfile } : {}),
+      },
+      volumes,
       maxAgentsPerPod: 1,
       imageConfig: repo?.imagePreset
         ? { preset: repo.imagePreset as import("@optio/shared").PresetImageId }

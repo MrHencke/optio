@@ -47,6 +47,7 @@ import { planNewWork, planWorkUpdate, workChangeError, type WorkActor } from "./
 import { getRepoByUrl, repoDefaultBranch } from "./repo-service.js";
 import { isUniqueViolation } from "../utils/db-errors.js";
 import { runtimeRefusal } from "./feature-guard.js";
+import { workVolumesRefusal } from "./agent-volumes.js";
 import { commandTemplateRefusal } from "./command-template-check.js";
 
 /** A request the caller has to fix: the route answers with `status`. */
@@ -125,6 +126,12 @@ function check(spec: WorkSpec, kind: WorkKind): void {
   }
   const unavailable = runtimeRefusal(spec.who.runtime);
   if (unavailable) throw new WorkError(400, unavailable);
+  // Pod work picks agent volumes from the deployment's catalog; work on a
+  // machine keeps no settings (`settingsOf`), so its picks are never read.
+  if (spec.where.runTarget !== "local") {
+    const volumes = workVolumesRefusal(spec.settings?.volumes);
+    if (volumes) throw new WorkError(400, volumes);
+  }
   if ((needsAgent || kind === "standalone") && !spec.what.prompt.trim()) {
     throw new WorkError(
       400,

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Work in a remote workspace (docs/remote-workspaces.md): POST /api/work
 // with `where.remoteWorkspace` — or the older `where.coder`, Coder's —
@@ -123,6 +123,78 @@ describe("work runtime allowlist", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe("work agent volumes (settings.volumes)", () => {
+  const catalog = [
+    {
+      name: "claude-policy",
+      volume: { configMap: { name: "claude-code-managed" } },
+      mountPath: "/etc/claude-code",
+      default: true,
+    },
+    { name: "tools", volume: { secret: { secretName: "tool-config" } }, mountPath: "/etc/tools" },
+  ];
+  const podTask = (volumes: NonNullable<WorkSpec["settings"]>["volumes"]): WorkSpec => ({
+    ...spec("opencode"),
+    where: { runTarget: "cluster", repoUrl: "https://github.com/acme/app", repoBranch: "main" },
+    settings: { volumes },
+  });
+  beforeEach(() => {
+    vi.stubEnv("OPTIO_RUNTIME", "kubernetes");
+    vi.stubEnv("OPTIO_AGENT_VOLUMES", JSON.stringify(catalog));
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("stores the picks the catalog offers", async () => {
+    await createWork(
+      podTask([{ name: "tools", readOnly: true }, { name: "claude-policy" }]),
+      actor,
+    );
+    expect(m.submitTask.mock.calls[0][0].settings).toEqual({
+      volumes: [{ name: "claude-policy" }, { name: "tools", readOnly: true }],
+    });
+  });
+
+  it.each([
+    [[{ name: "api-secrets" }], 'Agent volume "api-secrets" isn\'t available in this deployment'],
+    [[{ name: "tools" }, { name: "tools" }], 'Agent volume "tools" is picked twice'],
+    [
+      [{ name: "tools", mountPath: "/workspace/tools" }],
+      'Agent volume "tools": mountPath overlaps /workspace, which Optio mounts itself',
+    ],
+    [
+      [{ name: "tools", mountPath: "/etc/claude-code" }],
+      'Agent volumes "claude-policy" and "tools" both mount at /etc/claude-code',
+    ],
+  ])("refuses %j with a 400 before creating anything", async (volumes, message) => {
+    await expect(createWork(podTask(volumes), actor)).rejects.toMatchObject({
+      status: 400,
+      message,
+    });
+    expect(m.submitTask).not.toHaveBeenCalled();
+  });
+
+  it("refuses picks under a runtime that mounts no volumes", async () => {
+    vi.stubEnv("OPTIO_RUNTIME", "docker");
+    await expect(createWork(podTask([{ name: "tools" }]), actor)).rejects.toMatchObject({
+      status: 400,
+      message: "Agent volumes need the Kubernetes runtime (OPTIO_RUNTIME=kubernetes)",
+    });
+  });
+
+  it("refuses an edit that picks a volume the catalog doesn't have", async () => {
+    m.getDefinition.mockResolvedValue({ id: "d-1", kind: "repo-blueprint", ownerUserId: null });
+    await expect(updateWork("d-1", podTask([{ name: "nope" }]), actor)).rejects.toMatchObject({
+      status: 400,
+    });
+    expect(m.updateDefinition).not.toHaveBeenCalled();
+  });
+
+  it("doesn't read the picks of work on a machine, which keeps no settings", async () => {
+    await createWork({ ...spec("opencode"), settings: { volumes: [{ name: "nope" }] } }, actor);
+    expect(m.submitTask).toHaveBeenCalled();
   });
 });
 

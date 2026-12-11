@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { agentVolumesProfile, pickedVolumes } from "./agent-volumes.js";
 
 /** Immutable execution boundary. A worktree is not a sandbox: processes,
  * credentials, home directories and caches in one pod are mutually readable.
@@ -40,11 +41,18 @@ export function isolatedPodResource(
   return `${prefix}-${digest}`;
 }
 
-/** Configuration changes that remove access must not reuse files from a broader run. */
+/**
+ * Configuration changes that remove access must not reuse files from a broader
+ * run. The agent volumes the work's pod mounts (agent-volumes.ts) are part of
+ * it as resolved, so a catalog change to one of them makes new pods; work
+ * with no volumes keeps the profile it always had.
+ */
 export function workCredentialProfile(work: {
   settings?: unknown;
   podSecrets?: unknown;
   agentOptions?: unknown;
 }): unknown {
-  return [work.settings ?? null, work.podSecrets ?? null, work.agentOptions ?? null];
+  const profile = [work.settings ?? null, work.podSecrets ?? null, work.agentOptions ?? null];
+  const volumes = agentVolumesProfile(pickedVolumes(work.settings));
+  return volumes ? [...profile, volumes] : profile;
 }

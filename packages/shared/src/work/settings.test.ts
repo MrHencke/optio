@@ -169,6 +169,26 @@ describe("cleanWorkSettings", () => {
     });
     expect(cleanWorkSettings({ maxAutoResumes: 2.7 })).toEqual({ maxAutoResumes: 2 });
   });
+
+  it("stores picked volumes by name: trimmed, one per name, sorted, readOnly only when true", () => {
+    expect(
+      cleanWorkSettings({
+        volumes: [
+          { name: " tools ", mountPath: "  ", readOnly: false },
+          { name: "policy", mountPath: "/etc/claude-code" },
+          { name: "" },
+          { name: "tools", readOnly: true },
+        ],
+      }),
+    ).toEqual({
+      volumes: [
+        { name: "policy", mountPath: "/etc/claude-code" },
+        { name: "tools", readOnly: true },
+      ],
+    });
+    expect(cleanWorkSettings({ volumes: [] })).toBeNull();
+    expect(cleanWorkSettings({ volumes: [{ name: "  " }] })).toBeNull();
+  });
 });
 
 describe("withoutPrSettings", () => {
@@ -179,8 +199,9 @@ describe("withoutPrSettings", () => {
         review: { enabled: true },
         cautiousMode: true,
         maxAutoResumes: 3,
+        volumes: [{ name: "policy" }],
       }),
-    ).toEqual({ skills: { add: ["s"] } });
+    ).toEqual({ skills: { add: ["s"] }, volumes: [{ name: "policy" }] });
     expect(withoutPrSettings({ review: { enabled: true } })).toBeNull();
     expect(withoutPrSettings(null)).toBeNull();
   });

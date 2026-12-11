@@ -106,6 +106,7 @@ function environmentSettings(
     review: env.review ?? undefined,
     cautiousMode: env.cautiousMode ?? undefined,
     maxAutoResumes: env.maxAutoResumes ?? undefined,
+    volumes: env.volumes,
   };
 }
 
@@ -388,6 +389,7 @@ function environmentOf(
     review: settings.review,
     cautiousMode: settings.cautiousMode,
     maxAutoResumes: settings.maxAutoResumes,
+    volumes: settings.volumes,
   });
   return Object.keys(env).length ? env : undefined;
 }
