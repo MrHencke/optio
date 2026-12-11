@@ -233,6 +233,11 @@ questions:
     description: Choose the image version published in your registry.
     type: string
     group: Images
+  - variable: agent.image.presetTag
+    label: Agent preset image tag
+    description: Tag of the preset images when it differs from the agent image's (an agent image of your own). Empty uses the agent image tag.
+    type: string
+    group: Images
   - variable: postgresql.image.tag
     label: PostgreSQL image tag
     description: The package's is 16.15.

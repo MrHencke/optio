@@ -188,10 +188,13 @@ agent:
     tag: latest
     pullPolicy: IfNotPresent
     # Prefix used to resolve preset images (base, node, python, go, rust, full, dind).
-    # The full image name is: {prefix}{preset}:{tag}
+    # The full image name is: {prefix}{preset}:{presetTag or tag}
     # GHCR: ghcr.io/jonwiggins/optio-agent-  →  ghcr.io/jonwiggins/optio-agent-node:latest
     # Local: optio-                           →  optio-node:latest
     prefix: "ghcr.io/jonwiggins/optio-agent-"
+    # Tag of the preset images; empty means `tag`. Set it when `repository` is an image of
+    # your own whose tags the presets don't have (repos with an unknown preset run on it).
+    presetTag: ""
   imagePullPolicy: IfNotPresent
   # Offline baseline (OPTIO_AGENT_OFFLINE): every agent pod gets the bundled
   # CLIs' documented switches for telemetry, self-update and update checks
